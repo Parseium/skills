@@ -1,0 +1,16 @@
+fl=932f97
+h=www.cloudflare.com
+ip=2001:0db8:0000:0000:0000:0000:0000:0001
+ts=1784399590.000
+visit_scheme=https
+uag=Mozilla/5.0 (compatible; ParseiumSkillFixture/1.0)
+colo=FRA
+sliver=none
+http=http/2
+loc=DE
+tls=TLSv1.3
+sni=plaintext
+warp=off
+gateway=off
+rbi=off
+kex=X25519MLKEM768

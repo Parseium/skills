@@ -1,0 +1,34 @@
+async page => {
+  const captured = [];
+  const listener = resp => captured.push(resp);
+  page.on("response", listener);
+  await page.reload({ waitUntil: "networkidle", timeout: 20000 }).catch(() => {});
+  await page.waitForTimeout(1500);
+  page.off("response", listener);
+  const rows = [];
+  for (const r of captured) {
+    const ct = (r.headers()["content-type"] || "").toLowerCase();
+    if (/(html|css|font|image|javascript|octet-stream)/.test(ct)) continue;
+    let bytes = 0;
+    let isJson = ct.includes("json");
+    try {
+      const body = await r.body();
+      bytes = body.length;
+      if (!isJson && bytes > 0) {
+        const head = body.slice(0, 64).toString("utf8").trimStart();
+        isJson = head.startsWith("{") || head.startsWith("[");
+      }
+    } catch (e) {
+      continue; // body unavailable (redirect, aborted)
+    }
+    if (!isJson || bytes === 0) continue;
+    rows.push({
+      url: r.url().slice(0, 160),
+      method: r.request().method(),
+      status: r.status(),
+      bytes,
+    });
+  }
+  rows.sort((a, b) => b.bytes - a.bytes);
+  return rows.slice(0, 20);
+}

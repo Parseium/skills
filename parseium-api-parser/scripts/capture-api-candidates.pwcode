@@ -1,0 +1,45 @@
+async page => {
+  const input = await page.evaluate(() => window.__pwApiCaptureInput || { interaction: "" });
+  const captured = [];
+  const listener = response => captured.push(response);
+  page.on("response", listener);
+  try {
+    if (input.interaction) {
+      await page.evaluate(async code => {
+        const value = (0, eval)(`(${code})`);
+        return typeof value === "function" ? await value() : value;
+      }, input.interaction);
+      await page.waitForLoadState("networkidle", { timeout: 10000 }).catch(() => {});
+    } else {
+      await page.reload({ waitUntil: "networkidle", timeout: 20000 }).catch(() => {});
+    }
+    await page.waitForTimeout(1500);
+  } finally {
+    page.off("response", listener);
+  }
+
+  const rows = [];
+  for (const response of captured) {
+    const request = response.request();
+    if (!["xhr", "fetch"].includes(request.resourceType())) continue;
+    const contentType = (response.headers()["content-type"] || "").toLowerCase();
+    let body;
+    try {
+      body = await response.body();
+    } catch (_) {
+      continue;
+    }
+    if (!body.length) continue;
+    const head = body.subarray(0, 64).toString("utf8").trimStart();
+    const looksJSON = contentType.includes("json") || head.startsWith("{") || head.startsWith("[");
+    if (!looksJSON) continue;
+    rows.push({
+      url: response.url().slice(0, 1000),
+      method: request.method(),
+      status: response.status(),
+      bytes: body.length,
+    });
+  }
+  rows.sort((a, b) => b.bytes - a.bytes);
+  return rows.slice(0, 20);
+}

@@ -1,0 +1,23 @@
+async page => {
+  const input = await page.evaluate(() => window.__pwDumpInput);
+  await page.goto(input.url, { waitUntil: "domcontentloaded", timeout: 30000 });
+
+  let found = null;
+  if (input.selector) {
+    try {
+      await page.waitForSelector(input.selector, { state: "attached", timeout: 15000 });
+      found = true;
+    } catch (_) {
+      found = false;
+    }
+  }
+
+  return await page.evaluate(waitSelectorFound => {
+    const html = document.documentElement.outerHTML;
+    return {
+      bytes: new TextEncoder().encode(html).length,
+      title: document.title,
+      wait_selector_found: waitSelectorFound,
+    };
+  }, found);
+}

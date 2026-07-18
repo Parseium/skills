@@ -1,0 +1,69 @@
+async page => {
+  const url = await page.evaluate(() => window.__pwBlobURL);
+  await page.goto(url, { waitUntil: "domcontentloaded", timeout: 30000 });
+  await page.waitForLoadState("networkidle", { timeout: 10000 }).catch(() => {});
+  await page.waitForTimeout(750);
+
+  return await page.evaluate(() => {
+    const out = [];
+    let ldIdx = -1;
+    [...document.scripts].forEach((s, i) => {
+      const source = s.textContent || "";
+      const isLd = (s.type || "") === "application/ld+json";
+      if (isLd) ldIdx++;
+      if (source.length < 1024) return;
+
+      let parsed = null;
+      let kind = "json";
+      let assignName = null;
+      try {
+        parsed = JSON.parse(source);
+      } catch (_) {
+        const match = source.match(/(?:window\.|var\s+|let\s+|const\s+)([A-Za-z_$][A-Za-z0-9_$]*)\s*=\s*[{\[]/);
+        if (!match) return;
+        kind = "window_assign";
+        assignName = match[1];
+        const open = source.slice(match.index).search(/[{\[]/) + match.index;
+        let depth = 0;
+        let inString = false;
+        let escaped = false;
+        let end = -1;
+        for (let j = open; j < source.length; j++) {
+          const char = source[j];
+          if (escaped) { escaped = false; continue; }
+          if (char === "\\") { escaped = true; continue; }
+          if (char === '"') { inString = !inString; continue; }
+          if (inString) continue;
+          if (char === "{" || char === "[") depth++;
+          else if (char === "}" || char === "]") {
+            depth--;
+            if (depth === 0) { end = j + 1; break; }
+          }
+        }
+        if (end > 0) {
+          try { parsed = JSON.parse(source.slice(open, end)); } catch (_) { parsed = null; }
+        }
+      }
+      if (parsed === null) return;
+
+      const root = Array.isArray(parsed) ? parsed[0] : parsed;
+      let keys = root && typeof root === "object" ? Object.keys(root).slice(0, 8) : null;
+      if (Array.isArray(parsed)) {
+        keys = ["(array:" + parsed.length + ")"].concat(keys || []).slice(0, 8);
+      }
+      const hint = s.id ? "script#" + s.id
+        : isLd ? 'script[type="application/ld+json"] (nth: ' + ldIdx + ")"
+        : "document.scripts[" + i + "]";
+      out.push({
+        selector_hint: hint,
+        id: s.id || null,
+        type: s.type || null,
+        var: assignName,
+        kind,
+        bytes: source.length,
+        top_keys: keys,
+      });
+    });
+    return out.slice(0, 12);
+  });
+}

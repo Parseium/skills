@@ -1,0 +1,40 @@
+async page => {
+  return await page.evaluate(() => {
+    const fields = window.__pwSelectorInput;
+    const itemSelector = window.__pwSelectorItem;
+    if (!Array.isArray(fields)) return { error: "fields-json must be an array" };
+
+    const roots = itemSelector ? [...document.querySelectorAll(itemSelector)] : [document];
+    const perField = {};
+    const read = (root, field) => {
+      const node = root.querySelector(field.selector);
+      if (!node) return null;
+      let value;
+      if (field.attr === "html") value = node.innerHTML;
+      else if (field.attr) value = node.getAttribute(field.attr);
+      else value = node.textContent;
+      if (value === null) return null;
+      value = value.trim();
+      return value === "" ? null : value;
+    };
+
+    for (const field of fields) {
+      if (!field || typeof field.name !== "string" || typeof field.selector !== "string") {
+        return { error: "each field needs string name and selector" };
+      }
+      let matched = 0;
+      let nulls = 0;
+      const sample = [];
+      for (const root of roots) {
+        const value = read(root, field);
+        if (value === null) nulls++;
+        else {
+          matched++;
+          if (sample.length < 2) sample.push(value.slice(0, 160));
+        }
+      }
+      perField[field.name] = { matched, nulls, sample };
+    }
+    return { item_count: itemSelector ? roots.length : null, per_field: perField };
+  });
+}

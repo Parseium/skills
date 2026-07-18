@@ -1,0 +1,28 @@
+async page => {
+  return await page.evaluate(() => {
+    const out = [];
+    const seen = new Set();
+    const add = (selector, anchor) => {
+      if (!anchor || !anchor.getAttribute("href")) return;
+      const key = selector + "\n" + anchor.getAttribute("href");
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push({ selector, href: anchor.getAttribute("href") });
+    };
+    for (const selector of ["a[rel=next]", ".next a", "li.next a"]) {
+      document.querySelectorAll(selector).forEach(a => add(selector, a));
+    }
+    for (const a of document.querySelectorAll("a[href]")) {
+      const label = (a.textContent || "").trim().toLowerCase();
+      if (!["next", "next ›", "next →", "›", "→"].includes(label)) continue;
+      let selector;
+      if (a.id) selector = "#" + CSS.escape(a.id);
+      else if (a.classList.length) selector = "a." + [...a.classList].map(CSS.escape).join(".");
+      else if (a.parentElement && a.parentElement.classList.length) {
+        selector = a.parentElement.localName + "." + [...a.parentElement.classList].map(CSS.escape).join(".") + " > a";
+      } else selector = "a[href=" + JSON.stringify(a.getAttribute("href")) + "]";
+      add(selector, a);
+    }
+    return out.slice(0, 10);
+  });
+}

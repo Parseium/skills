@@ -1,0 +1,89 @@
+async page => {
+  return await page.evaluate(() => {
+    const values = window.__pwFindInput;
+    const contains = Boolean(window.__pwFindContains);
+    if (!Array.isArray(values) || values.some(v => typeof v !== "string")) {
+      return { error: "input must be a JSON array of strings" };
+    }
+
+    const esc = value => CSS.escape(value);
+    const stableClasses = el => [...el.classList]
+      .filter(c => c.length <= 64 && !/^(active|selected|hover|focus|open)$/i.test(c))
+      .slice(0, 3);
+    const basic = el => {
+      const tag = el.localName;
+      const classes = stableClasses(el);
+      return tag + classes.map(c => "." + esc(c)).join("");
+    };
+    const attrSelector = (el, name) => {
+      const value = el.getAttribute(name);
+      if (!value || value.length > 120) return null;
+      return el.localName + "[" + name + "=" + JSON.stringify(value) + "]";
+    };
+    const nthPath = el => {
+      const parts = [];
+      let cur = el;
+      while (cur && cur.nodeType === 1 && cur !== document.body && parts.length < 5) {
+        if (cur.id) { parts.unshift("#" + esc(cur.id)); break; }
+        let part = basic(cur);
+        const siblings = cur.parentElement
+          ? [...cur.parentElement.children].filter(s => s.localName === cur.localName)
+          : [];
+        if (siblings.length > 1) part += ":nth-of-type(" + (siblings.indexOf(cur) + 1) + ")";
+        parts.unshift(part);
+        cur = cur.parentElement;
+      }
+      return parts.join(" > ");
+    };
+    const candidateRows = el => {
+      const rows = [];
+      const add = (selector, score) => {
+        if (!selector) return;
+        try {
+          const matched = document.querySelectorAll(selector).length;
+          if (matched && el.matches(selector)) rows.push({ selector, matched_count: matched, score });
+        } catch (_) {}
+      };
+      if (el.id) add("#" + esc(el.id), 0);
+      ["data-testid", "data-test", "itemprop", "name", "aria-label", "title", "href"]
+        .forEach((name, i) => add(attrSelector(el, name), 5 + i));
+      add(basic(el), stableClasses(el).length ? 12 : 35);
+      let ancestor = el.parentElement;
+      let depth = 1;
+      while (ancestor && ancestor !== document.body && depth <= 4) {
+        const left = ancestor.id ? "#" + esc(ancestor.id) : basic(ancestor);
+        add(left + " " + basic(el), 18 + depth * 4);
+        ancestor = ancestor.parentElement;
+        depth++;
+      }
+      const structural = nthPath(el);
+      add(structural, 100 + (structural.match(/nth-of-type/g) || []).length * 50);
+      const best = new Map();
+      for (const row of rows) {
+        const old = best.get(row.selector);
+        if (!old || row.score < old.score) best.set(row.selector, row);
+      }
+      return [...best.values()];
+    };
+
+    const all = [...document.body.querySelectorAll("*")];
+    return values.map(value => {
+      const elements = all.filter(el => {
+        const text = (el.innerText || "").trim();
+        return text && (contains ? text.includes(value) : text === value);
+      }).slice(0, 40);
+      const merged = new Map();
+      for (const el of elements) {
+        for (const row of candidateRows(el)) {
+          const old = merged.get(row.selector);
+          if (!old || row.score < old.score) merged.set(row.selector, row);
+        }
+      }
+      const candidates = [...merged.values()]
+        .sort((a, b) => a.score - b.score || a.matched_count - b.matched_count || a.selector.length - b.selector.length)
+        .slice(0, 5)
+        .map(({ selector, matched_count }) => ({ selector, matched_count }));
+      return { value, candidates };
+    });
+  });
+}

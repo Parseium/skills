@@ -1,0 +1,23 @@
+async page => {
+  try {
+    const input = await page.evaluate(() => window.__pwCompareInput);
+    if (!input || !input.selector) return { error: "no staged input — run via compare-raw-vs-dom.sh" };
+    const domCount = await page.evaluate(
+      sel => document.querySelectorAll(sel).length, input.selector);
+    const resp = await page.request.get(input.url, { timeout: 20000 });
+    const rawHtml = await resp.text();
+    const rawCount = await page.evaluate(({ html, sel }) => {
+      const doc = new DOMParser().parseFromString(html, "text/html");
+      return doc.querySelectorAll(sel).length;
+    }, { html: rawHtml, sel: input.selector });
+    const verdict =
+      domCount === 0 ? "selector matches nothing in the rendered DOM — wrong selector"
+      : rawCount === 0 ? "data is browser-only: not B tier — look for embedded JSON / backend API before browser mode"
+      : rawCount < domCount ? "partial: raw fetch has fewer items (lazy-load?) — verify with test_parser url-mode"
+      : "raw fetch has the data: B tier (html parser) works";
+    return { dom_count: domCount, raw_count: rawCount,
+             raw_status: resp.status(), raw_bytes: rawHtml.length, verdict };
+  } catch (e) {
+    return { error: String(e).slice(0, 200) };
+  }
+}

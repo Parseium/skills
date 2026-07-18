@@ -1,0 +1,4 @@
+interface:
+  display_name: "Connect Parseium"
+  short_description: "Connect Parseium MCP to supported clients"
+  default_prompt: "Use $parseium-connect to connect Parseium MCP to my Codex CLI."

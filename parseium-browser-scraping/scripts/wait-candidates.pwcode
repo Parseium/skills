@@ -1,0 +1,24 @@
+async page => {
+  const input = await page.evaluate(() => window.__pwWaitInput);
+  const started = Date.now();
+  await page.goto(input.url, { waitUntil: "domcontentloaded", timeout: 30000 });
+
+  const rows = input.selectors.map(selector => ({ selector, found: false, ms: null }));
+  const deadline = started + 15000;
+  while (true) {
+    for (const row of rows) {
+      if (row.found || row.error) continue;
+      try {
+        if (await page.locator(row.selector).count() > 0) {
+          row.found = true;
+          row.ms = Date.now() - started;
+        }
+      } catch (error) {
+        row.error = String(error.message || error).slice(0, 160);
+      }
+    }
+    if (rows.every(row => row.found || row.error) || Date.now() >= deadline) break;
+    await page.waitForTimeout(100);
+  }
+  return { candidates: rows, elapsed_ms: Date.now() - started };
+}
