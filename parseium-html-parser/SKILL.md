@@ -38,6 +38,9 @@ evidence:
 "name","selector","attr"?}]`. Verification prints
 `{item_count,per_field:{name:{matched,nulls,sample}}}`; `sample` has at most two
 values. Compare `per_field` directly with the server dry-run's `fields` object.
+Server diagnostics also report `total_bytes`, `max_value_bytes`, and
+`sample_bytes`; these are the original UTF-8 value sizes even when `sample` is
+truncated.
 
 Good list selectors produce a sane `item_count`, zero `nulls`, and representative
 samples for every field. Select within each item, not from the document root.
@@ -101,6 +104,20 @@ from the field—as the book example targets `h3 a` inside `article.product_pod`
 Nulls are otherwise not failures: a wrong optional selector returns null (or `[]` for
 `multiple`). Always inspect diagnostics.
 
+### Compatibility check for optional XPath fields
+
+Current servers return a genuinely empty result for absent XPath selectors. Older
+builds can accidentally read the containing item or whole document when optional
+XPath text/HTML selectors match nothing. Treat a `test_parser` response that lacks
+`total_bytes` and `max_value_bytes` as an older build: use CSS for optional fields,
+including scalar fields, and normalize a legacy CSS `multiple` null to `[]` in the
+consumer. Do not rely on absent XPath attribute tests—the old behavior can appear
+correct only because the fallback node lacks that attribute.
+
+If `max_value_bytes` approaches the fetched body's `fetch.bytes`, fix selector scope
+before creating the parser. A large-field warning is a failed preflight unless the
+field intentionally extracts most of the document.
+
 ## Worked example: books.toscrape.com
 
 Recon the exact selectors:
@@ -163,23 +180,36 @@ Use this complete config:
 This keeps the canonical rating class → integer map and resolves each relative book
 URL. The fixture bundled with this skill is `fixtures/books-list.html`.
 
-## Iterate free, then verify once
+## Test rich and sparse fixtures, then verify once
 
 Use the Parseium MCP tools in this order:
 
-1. Read the fixture once and call
+1. Build or capture two representative fixtures for the parser:
+   - a **rich** record/page containing every optional section and at least one value
+     for every repeated field;
+   - a **sparse** record/page with optional sections absent, including services,
+     portfolios, social links, ratings, displayed reviews, or analogous fields.
+     The bundled `fixtures/optional-sections-rich.html` and
+     `fixtures/optional-sections-sparse.html` are a compact contract example; use
+     target-specific fixtures for production parsers.
+2. Call `test_parser` in free body mode against the rich fixture. Require expected
+   values and arrays, sane byte counts, and no warnings.
+3. Call the identical config against the sparse fixture. Require every absent scalar
+   to be `null` or its declared default and every absent `multiple` field to be
+   exactly `[]`. Require `matched: 0`, no unexpected large values, and no value
+   derived from inline scripts or containing sections.
+4. For the bundled books example, read its fixture once and call
    `test_parser {"config": <complete-config>, "body": <fixture-HTML>}`. This costs
    0 credits. Fix selectors/transforms and repeat body mode freely until
    `items_matched: 20`, every field has `matched: 20, nulls: 0`, samples are typed,
    and warnings are empty. Expect `url` to remain relative in body mode.
-2. Run exactly **one** billed production-path check (30/min cap):
-   `test_parser {"config": <complete-config>, "url": "https://books.toscrape.com/",
-"scrape_config": {"useBrowser": false}}`. This costs 1 credit and is ground
-   truth; confirm absolute URLs and the same counts.
-3. Call `create_parser` with `name`, required `description`, canonical `url`, the
+5. Run exactly **one** billed production-path check (30/min cap):
+   `test_parser {"config": <complete-config>, "url": "https://books.toscrape.com/", "scrape_config": {"useBrowser": false}}`.
+   This costs 1 credit and is ground truth; confirm absolute URLs and the same counts.
+6. Call `create_parser` with `name`, required `description`, canonical `url`, the
    complete `config`, `scrape_config: {"useBrowser": false}`, and `visibility`.
    Save the returned parser id.
-4. Call `scrape {"parser_id": "p_...", "url": "https://books.toscrape.com/"}`.
+7. Call `scrape {"parser_id": "p_...", "url": "https://books.toscrape.com/"}`.
 
 ## Caveat — browser DOM is not fetched HTML
 

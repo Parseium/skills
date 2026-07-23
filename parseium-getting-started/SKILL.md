@@ -118,6 +118,9 @@ create_parser {
     "title": {
       "matched": 20,
       "nulls": 0,
+      "total_bytes": 312,
+      "max_value_bytes": 22,
+      "sample_bytes": [20, 18],
       "sample": ["A Light in the Attic", "Tipping the Velvet"]
     },
     "price": { "matched": 20, "nulls": 0, "sample": [51.77] }
@@ -129,6 +132,11 @@ create_parser {
   "credits_used": 1
 }
 ```
+
+Byte counts describe complete final values before the displayed samples are
+truncated. Treat a large-field warning, or a `max_value_bytes` value approaching
+`fetch.bytes`, as a selector-scope failure unless extracting most of the document is
+intentional.
 
 `items_matched: null` or all-null fields on a `200` fetch usually means the page renders
 client-side — don't jump to browser mode; check the tier-list skill for the embedded-JSON
